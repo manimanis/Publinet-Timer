@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   calculateElapsedMinutes,
   calculateServicePrice,
+  createBackup,
   normalizeSession,
   parseTimeToTimestamp,
-  setStopped
+  setStopped,
+  validateBackup
 } from './computer';
 
 describe('computer time calculations', () => {
@@ -58,5 +60,33 @@ describe('computer time calculations', () => {
       new Date(2026, 0, 1, 14, 35, 0, 0).getTime()
     );
     expect(parseTimeToTimestamp('25:10', base)).toBeNull();
+  });
+
+  it('creates and validates a portable backup', () => {
+    const session = normalizeSession({
+      id: 1,
+      computer_name: 'P1',
+      startTime: 100000,
+      endTime: 1900000,
+      quartersPrices: [0, 0.3, 0.5, 0.8, 1]
+    });
+    const backup = createBackup([session], [{ id: 3, name: 'P1', prices: [...session.prices] }]);
+
+    expect(validateBackup(backup).sessions).toHaveLength(1);
+    expect(validateBackup(backup).stations[0].name).toBe('P1');
+  });
+
+  it('rejects backups with invalid pricing data', () => {
+    expect(() => validateBackup({
+      format: 'publinet-timer-backup',
+      version: 1,
+      sessions: [{
+        computerName: 'P1',
+        startTime: 100000,
+        endTime: 1900000,
+        prices: [0, -1, 0.5, 0.8, 1]
+      }],
+      stations: []
+    })).toThrow('La sauvegarde contient une session invalide.');
   });
 });

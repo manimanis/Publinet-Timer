@@ -72,7 +72,10 @@ export function normalizeSession(raw = {}) {
     stoppedAt: raw.stoppedAt || raw.stopTime || null,
     pausedDurationMs: raw.pausedDurationMs || 0,
     paidAmount: Number(raw.paidAmount || 0),
-    prices: Array.isArray(raw.prices) ? raw.prices : (raw.quartersPrices || [...DEFAULT_PRICES])
+    prices: Array.isArray(raw.prices) ? raw.prices : (raw.quartersPrices || [...DEFAULT_PRICES]),
+    closedAt: raw.closedAt || null,
+    finalElapsedMinutes: raw.finalElapsedMinutes ?? null,
+    finalPrice: raw.finalPrice ?? null
   };
 }
 
@@ -101,4 +104,65 @@ export function setStopped(session, stopped, now = Date.now()) {
     session.stoppedAt = null;
   }
   return session;
+}
+
+export function createBackup(sessions, stations, createdAt = new Date().toISOString()) {
+  return {
+    format: 'publinet-timer-backup',
+    version: 1,
+    createdAt,
+    sessions: sessions.map(session => ({ ...session, prices: [...session.prices] })),
+    stations: stations.map(station => ({ ...station, prices: [...station.prices] }))
+  };
+}
+
+export function validateBackup(value) {
+  if (
+    !value ||
+    value.format !== 'publinet-timer-backup' ||
+    value.version !== 1 ||
+    !Array.isArray(value.sessions) ||
+    !Array.isArray(value.stations)
+  ) {
+    throw new Error('Ce fichier n’est pas une sauvegarde Publinet Timer reconnue.');
+  }
+
+  for (const session of value.sessions) {
+    if (
+      !session ||
+      typeof session.computerName !== 'string' ||
+      !Number.isFinite(session.startTime) ||
+      !Number.isFinite(session.endTime) ||
+      !Number.isFinite(session.paidAmount ?? 0) ||
+      (session.pausedDurationMs != null && !Number.isFinite(session.pausedDurationMs)) ||
+      (session.stoppedAt != null && !Number.isFinite(session.stoppedAt)) ||
+      (session.closedAt != null && !Number.isFinite(session.closedAt)) ||
+      (session.finalElapsedMinutes != null && !Number.isFinite(session.finalElapsedMinutes)) ||
+      (session.finalPrice != null && !Number.isFinite(session.finalPrice)) ||
+      !Array.isArray(session.prices) ||
+      session.prices.length !== 5 ||
+      !session.prices.every(price => Number.isFinite(price) && price >= 0) ||
+      (session.paidAmount ?? 0) < 0 ||
+      (session.pausedDurationMs ?? 0) < 0 ||
+      (session.finalElapsedMinutes ?? 0) < 0 ||
+      (session.finalPrice ?? 0) < 0
+    ) {
+      throw new Error('La sauvegarde contient une session invalide.');
+    }
+  }
+
+  for (const station of value.stations) {
+    if (
+      !station ||
+      typeof station.name !== 'string' ||
+      !station.name.trim() ||
+      !Array.isArray(station.prices) ||
+      station.prices.length !== 5 ||
+      !station.prices.every(price => Number.isFinite(price) && price >= 0)
+    ) {
+      throw new Error('La sauvegarde contient un poste ou tarif invalide.');
+    }
+  }
+
+  return value;
 }
