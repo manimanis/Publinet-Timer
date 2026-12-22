@@ -3,6 +3,7 @@ import {
   calculateElapsedMinutes,
   calculateServicePrice,
   createBackup,
+  isSessionNearEnd,
   normalizeSession,
   parseTimeToTimestamp,
   setStopped,
@@ -20,6 +21,16 @@ describe('computer time calculations', () => {
     const start = Date.parse('2026-01-01T10:00:00');
     const session = { startTime: start, stoppedAt: start + 45 * 60000, pausedDurationMs: 0 };
     expect(calculateElapsedMinutes(session, start + 120 * 60000)).toBe(45);
+  });
+
+  it('alerts only during the final five minutes of an active session', () => {
+    const start = Date.parse('2026-01-01T10:00:00');
+    const session = { startTime: start, reservedTime: 30, pausedDurationMs: 0 };
+
+    expect(isSessionNearEnd(session, start + 24 * 60000)).toBe(false);
+    expect(isSessionNearEnd(session, start + 25 * 60000)).toBe(true);
+    expect(isSessionNearEnd({ ...session, stoppedAt: start + 25 * 60000 }, start + 25 * 60000)).toBe(false);
+    expect(isSessionNearEnd(session, start + 30 * 60000)).toBe(false);
   });
 
   it('adds pause duration when resumed', () => {

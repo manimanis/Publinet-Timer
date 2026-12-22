@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import {
   calculateElapsedMinutes,
   calculateServicePrice,
@@ -9,6 +9,7 @@ import {
   formatDuration,
   formatMoney,
   formatTime,
+  isSessionNearEnd,
   normalizeSession,
   parseTimeToTimestamp,
   setStopped,
@@ -34,9 +35,15 @@ const selectedStationId = ref('');
 const reportStart = ref(dayInputValue(new Date(Date.now() - 6 * 86400000)));
 const reportEnd = ref(dayInputValue(new Date()));
 const errorMessage = ref('');
+const alertMessage = ref('');
+const alertSoundEnabled = ref(false);
+const installPrompt = shallowRef(null);
+const isOnline = ref(navigator.onLine);
 const stationDraft = ref({ name: '', prices: [...DEFAULT_PRICES] });
 const importInput = ref(null);
+const alertedSessions = new WeakSet();
 let timer;
+let audioContext;
 
 const activeSessions = computed(() =>
   sessions.value.filter(session => !session.closedAt)
@@ -82,6 +89,88 @@ function servicePrice(session) {
 
 function dueAmount(session) {
   return Math.max(0, servicePrice(session) - session.paidAmount);
+}
+
+function isEndingSoon(session) {
+  return isSessionNearEnd(session, now.value);
+}
+
+function playAlertSound() {
+  if (!alertSoundEnabled.value || !audioContext || audioContext.state !== 'running') return;
+
+  const oscillator = audioContext.createOscillator();
+  const gain = audioContext.createGain();
+  const startAt = audioContext.currentTime;
+  oscillator.frequency.value = 880;
+  gain.gain.setValueAtTime(0.0001, startAt);
+  gain.gain.exponentialRampToValueAtTime(0.16, startAt + 0.03);
+  gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.45);
+  oscillator.connect(gain);
+  gain.connect(audioContext.destination);
+  oscillator.start(startAt);
+  oscillator.stop(startAt + 0.46);
+}
+
+function checkNearEndSessions() {
+  const names = [];
+  for (const session of activeSessions.value) {
+    if (isEndingSoon(session) && !alertedSessions.has(session)) {
+      alertedSessions.add(session);
+      names.push(session.computerName);
+    }
+  }
+
+  if (names.length) {
+    alertMessage.value = names.map(name => `${name} : 5 minutes ou moins restantes`).join(' · ');
+    playAlertSound();
+  }
+}
+
+watch(now, checkNearEndSessions);
+
+async function toggleAlertSound() {
+  if (alertSoundEnabled.value) {
+    alertSoundEnabled.value = false;
+    return;
+  }
+
+  try {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) {
+      errorMessage.value = 'La lecture audio n’est pas prise en charge par ce navigateur.';
+      return;
+    }
+    audioContext ||= new AudioContextClass();
+    await audioContext.resume();
+    alertSoundEnabled.value = true;
+    errorMessage.value = '';
+  } catch (error) {
+    errorMessage.value = `Impossible d’activer le son : ${error.message}`;
+  }
+}
+
+async function installApp() {
+  if (!installPrompt.value) return;
+  try {
+    await installPrompt.value.prompt();
+    const choice = await installPrompt.value.userChoice;
+    if (choice.outcome === 'accepted') installPrompt.value = null;
+  } catch (error) {
+    errorMessage.value = `Installation impossible : ${error.message}`;
+  }
+}
+
+function captureInstallPrompt(event) {
+  event.preventDefault();
+  installPrompt.value = event;
+}
+
+function clearInstallPrompt() {
+  installPrompt.value = null;
+}
+
+function updateOnlineStatus() {
+  isOnline.value = navigator.onLine;
 }
 
 function toStoredSession(session) {
@@ -281,7 +370,9 @@ async function importBackup(event) {
     await replaceAllData(backup.sessions, backup.stations);
     sessions.value = backup.sessions.map(normalizeSession);
     stations.value = backup.stations.map(station => ({ ...station, prices: [...station.prices] }));
+    alertMessage.value = '';
     currentView.value = 'live';
+    checkNearEndSessions();
     errorMessage.value = '';
   } catch (error) {
     errorMessage.value = `Import impossible : ${error.message}`;
@@ -296,6 +387,10 @@ function startSelectedStation() {
 }
 
 onMounted(async () => {
+  window.addEventListener('beforeinstallprompt', captureInstallPrompt);
+  window.addEventListener('appinstalled', clearInstallPrompt);
+  window.addEventListener('online', updateOnlineStatus);
+  window.addEventListener('offline', updateOnlineStatus);
   timer = window.setInterval(() => {
     now.value = Date.now();
   }, 1000);
@@ -304,6 +399,7 @@ onMounted(async () => {
     const [storedSessions, storedStations] = await Promise.all([getAllSessions(), getAllStations()]);
     sessions.value = storedSessions.map(normalizeSession);
     stations.value = storedStations;
+    checkNearEndSessions();
   } catch (error) {
     errorMessage.value = `Impossible de charger les données locales : ${error.message}`;
   }
@@ -311,6 +407,11 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.clearInterval(timer);
+  window.removeEventListener('beforeinstallprompt', captureInstallPrompt);
+  window.removeEventListener('appinstalled', clearInstallPrompt);
+  window.removeEventListener('online', updateOnlineStatus);
+  window.removeEventListener('offline', updateOnlineStatus);
+  if (audioContext) audioContext.close();
 });
 </script>
 
@@ -321,11 +422,28 @@ onUnmounted(() => {
         <p class="eyebrow">Gestion locale</p>
         <h1>Publinet Timer</h1>
       </div>
+      <div class="header-tools">
+        <span v-if="!isOnline" class="offline-pill">Hors ligne</span>
+        <button v-if="installPrompt" type="button" class="secondary-button install-button" @click="installApp">Installer</button>
+        <button
+          type="button"
+          class="secondary-button sound-button"
+          :aria-pressed="alertSoundEnabled"
+          @click="toggleAlertSound"
+        >
+          {{ alertSoundEnabled ? 'Son activé' : 'Activer le son' }}
+        </button>
+      </div>
       <div class="header-summary">
         <span><strong>{{ activeSessions.length }}</strong> postes</span>
         <span><strong>{{ activeCount }}</strong> actifs</span>
       </div>
     </header>
+
+    <div v-if="alertMessage" class="alert-banner" role="status" aria-live="polite">
+      <span><strong>Fin de session proche</strong>{{ alertMessage }}</span>
+      <button type="button" aria-label="Fermer l’alerte" @click="alertMessage = ''">×</button>
+    </div>
 
     <nav class="main-nav" aria-label="Navigation principale">
       <button :class="{ selected: currentView === 'live' }" @click="currentView = 'live'">En cours</button>
@@ -344,7 +462,7 @@ onUnmounted(() => {
         v-for="session in activeSessions"
         :key="session.id || session.computerName"
         class="session-card"
-        :class="{ paused: session.stoppedAt, overdue: remaining(session) < 0 }"
+        :class="{ paused: session.stoppedAt, overdue: remaining(session) < 0, 'ending-soon': isEndingSoon(session) }"
       >
         <div class="card-top">
           <button class="name-button" type="button" @click="openId = openId === session.id ? null : session.id">
@@ -364,12 +482,14 @@ onUnmounted(() => {
           <div><span>Écoulé</span><strong>{{ formatDuration(elapsed(session)) }}</strong></div>
           <div>
             <span>Restant</span>
-            <strong :class="{ danger: remaining(session) < 0 }">
+            <strong :class="{ danger: remaining(session) < 0, attention: isEndingSoon(session) }">
               {{ remaining(session) < 0 ? '+' : '' }}{{ formatDuration(Math.abs(remaining(session))) }}
             </strong>
           </div>
           <div><span>À payer</span><strong>{{ formatMoney(dueAmount(session)) }}</strong></div>
         </div>
+
+        <p v-if="isEndingSoon(session)" class="ending-soon-label">Il reste 5 minutes ou moins</p>
 
         <div class="time-row">
           <span>{{ formatTime(session.startTime) }}</span>
@@ -479,6 +599,11 @@ onUnmounted(() => {
         <div><p class="eyebrow">Données locales</p><h2>Sauvegarde & transfert</h2></div>
       </div>
       <p class="helper-text">Les données restent dans ce navigateur. Exporte un fichier JSON pour les transférer sur un autre appareil. L’import remplace les données locales de l’appareil cible après confirmation.</p>
+      <div class="backup-note pwa-note">
+        <strong>Application installable et disponible hors ligne</strong>
+        <p>Après une première visite en ligne, l’application et son interface restent accessibles sans réseau sur cet appareil. Les données continuent d’être stockées localement dans le navigateur.</p>
+        <p>Pour installer sans le bouton en haut de page : ouvre le menu du navigateur (ou « Partager » sur iPhone), puis choisis « Installer l’application » ou « Ajouter à l’écran d’accueil ».</p>
+      </div>
       <div class="backup-actions">
         <button class="primary-button" @click="exportBackup">Télécharger la sauvegarde</button>
         <button class="secondary-button" @click="importInput?.click()">Importer une sauvegarde</button>

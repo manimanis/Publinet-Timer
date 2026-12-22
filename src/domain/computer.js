@@ -47,6 +47,12 @@ export function calculateElapsedMinutes(session, now = Date.now()) {
   return Math.max(0, Math.floor((effectiveNow - start - pausedDuration) / 60000));
 }
 
+export function isSessionNearEnd(session, now = Date.now(), thresholdMinutes = 5) {
+  if (session.stoppedAt) return false;
+  const remaining = session.reservedTime - calculateElapsedMinutes(session, now);
+  return remaining > 0 && remaining <= thresholdMinutes;
+}
+
 export function calculateServicePrice(elapsedMinutes, prices = DEFAULT_PRICES) {
   const quarters = Math.round(elapsedMinutes / 15);
   const hours = Math.floor(quarters / 4);

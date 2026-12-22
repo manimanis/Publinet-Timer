@@ -30,6 +30,28 @@ button { cursor: pointer; }
   align-items: end;
 }
 
+.header-tools {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.header-tools .secondary-button { flex: initial; }
+
+.offline-pill {
+  padding: 7px 10px;
+  border-radius: 999px;
+  color: #92400e;
+  background: #fef3c7;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.install-button::before { content: "↓"; margin-right: 6px; }
+.sound-button::before { content: "♫"; margin-right: 6px; }
+
 .eyebrow {
   margin: 0 0 4px;
   color: #64748b;
@@ -104,6 +126,33 @@ h1 { font-size: 28px; letter-spacing: -0.03em; }
   font-size: 20px;
 }
 
+.alert-banner {
+  max-width: 1380px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin: 0 auto 16px;
+  padding: 12px 16px;
+  border: 1px solid #fcd34d;
+  border-radius: 12px;
+  color: #854d0e;
+  background: #fefce8;
+  box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.08);
+}
+
+.alert-banner span {
+  display: grid;
+  gap: 3px;
+}
+
+.alert-banner button {
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font-size: 20px;
+}
+
 .session-grid {
   max-width: 1380px;
   margin: 0 auto;
@@ -128,6 +177,8 @@ h1 { font-size: 28px; letter-spacing: -0.03em; }
 
 .session-card.paused { border-top-color: #f59e0b; }
 .session-card.overdue { border-top-color: #ef4444; }
+.session-card.ending-soon { border-top-color: #f59e0b; }
+.session-card.ending-soon .progress div { background: #f59e0b; }
 
 .card-top, .card-actions, .time-row {
   display: flex;
@@ -189,6 +240,14 @@ h1 { font-size: 28px; letter-spacing: -0.03em; }
 }
 
 .danger { color: #dc2626; }
+.attention { color: #b45309; }
+
+.ending-soon-label {
+  margin: -6px 16px 12px;
+  color: #92400e;
+  font-size: 12px;
+  font-weight: 800;
+}
 
 .time-row {
   gap: 8px;
@@ -450,6 +509,8 @@ td { font-size: 13px; }
 }
 
 .backup-note p { margin-bottom: 0; }
+.pwa-note { margin: 20px 0; }
+.pwa-note p + p { margin-top: 8px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
 
 .modal-backdrop {
@@ -483,8 +544,10 @@ td { font-size: 13px; }
 
 @media (max-width: 640px) {
   .app-shell { padding: 16px 12px; }
-  .topbar { align-items: start; }
+  .topbar { align-items: start; flex-wrap: wrap; gap: 12px; }
   .header-summary { display: none; }
+  .header-tools { justify-content: start; }
+  .header-tools .secondary-button { min-height: 36px; padding: 6px 10px; font-size: 12px; }
   .main-nav {
     position: sticky;
     z-index: 5;
@@ -509,4 +572,5 @@ td { font-size: 13px; }
   .station-row span { line-height: 1.5; }
   .modal-actions { flex-wrap: wrap; }
   .modal-actions button { flex: 1; }
+  .alert-banner { align-items: start; padding: 11px 12px; font-size: 13px; }
 }
